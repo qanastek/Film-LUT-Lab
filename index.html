@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Film LUT Lab</title>
+<meta name="claude:search" content="A browser darkroom that applies Fujifilm film-simulation, Leica and ARRI Look Library 3D LUTs (.cube) to raw photos such as Sony ARW files. You drop in raws and the LUT zip, compare every film look on a film-strip of previews, adjust exposure and white balance, and export JPEG or 16-bit TIFF. Works like a small raw converter or LUT previewer, with the raw converted to F-Log2, L-Log or LogC3 before the LUT.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" crossorigin="anonymous">
+<style>
+/* VOICE: a quiet, exact darkroom tool; the photo does the talking.
+   IDEA: a light table with a contact strip — every film look is a frame on a strip of film.
+   PICTURE: the photo itself, large on a neutral grey mat, with the film strip of looks beneath it.
+   COLOUR and TYPE: neutral graphite in both themes (colour judging needs a grey surround), cream edge-print labels, one safelight-red accent; Barlow Condensed for frame labels and titles, Inter for the UI.
+   LAYOUT: photos | viewer + strip | controls; stacks to viewer, strip, controls, photos under 1000px. */
+:root{color-scheme:dark;--bg:#151514;--panel:#1c1c1a;--mat:#262624;--line:#353430;--ink:#ecebe6;--dim:#a7a59d;--edge:#e6d8b8;--acc:#ff5b45;--acc-ink:#1d0b07;--film:#0d0c0b}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,.cond{font-family:"Barlow Condensed","Arial Narrow",Inter,sans-serif;font-weight:600;letter-spacing:.01em}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.btn{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:#24241f;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#57554e}.btn:disabled{opacity:.45;cursor:default}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:12px 18px;flex-wrap:wrap;padding:12px max(2vw,14px);border-bottom:1px solid var(--line);background:var(--bg)}
+.top h1{margin:0;font-size:30px;line-height:1.05}
+.top p{margin:0;color:var(--dim);font-size:13.5px;flex:1 1 300px}
+.top .acts{display:flex;gap:8px;flex-wrap:wrap}
+</style>
+<header class="top">
+  <h1>Film LUT Lab</h1>
+  <p>Fujifilm, Leica and ARRI looks on your raw photos: raw → linear → F-Log2, L-Log or LogC3 → LUT. Everything runs on this computer; nothing is uploaded.</p>
+  <div class="acts">
+    <button class="btn" id="addPhotos" type="button">Add photos</button>
+    <button class="btn" id="addLuts" type="button">Add LUTs</button>
+    <button class="btn pri" id="expTop" type="button" disabled title="Exports every photo in the look shown under its name">Export all photos</button>
+    <input class="sr" type="file" id="inPhotos" multiple accept=".arw,.ARW,.dng,.DNG,.nef,.NEF,.cr2,.cr3,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq">
+    <input class="sr" type="file" id="inLuts" multiple accept=".cube,.CUBE,.zip,.ZIP,application/zip">
+  </div>
+</header>
+
+<style>
+.app{display:grid;grid-template-columns:210px minmax(0,1fr) 316px;grid-template-rows:minmax(0,1fr) auto;flex:1 1 auto;min-height:560px}
+@media (min-width:1001px){body{height:100dvh;display:flex;flex-direction:column}.app{min-height:0}}
+.files{grid-row:1/3;border-right:1px solid var(--line);overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.files h2,.side h2{margin:2px 2px 6px;font-size:19px;line-height:1.1}
+.file{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:center;padding:6px;border-radius:8px;border:1px solid transparent;background:none;text-align:left;cursor:pointer;width:100%}
+.file:hover{background:#21211e}.file[aria-current=true]{border-color:var(--acc);background:#22201d}
+.file .th{width:64px;height:44px;border-radius:4px;background:#111 center/contain no-repeat}
+.file b{display:block;font-weight:500;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file small{display:block;color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file small.err{color:#ff9a8a}
+.files .none{color:var(--dim);font-size:13px;padding:4px 2px}
+</style>
+<main class="app" id="app">
+  <aside class="files" aria-label="Photos">
+    <h2>Photos</h2>
+    <div id="fileList"><p class="none">No photos yet.</p></div>
+  </aside>
+
+<style>
+.viewer{--pad:clamp(10px,2vw,28px);position:relative;background:var(--mat);display:grid;place-items:center;padding:var(--pad);overflow:hidden;min-height:0}
+.viewer canvas{position:absolute;left:var(--pad);top:var(--pad);width:calc(100% - 2*var(--pad));height:calc(100% - 2*var(--pad));object-fit:contain;display:block;filter:drop-shadow(0 10px 28px rgba(0,0,0,.5))}
+.viewer.picking canvas{cursor:crosshair}
+.empty{max-width:680px;width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.drop{border:1.5px dashed #57554e;border-radius:12px;padding:22px 20px;background:rgba(0,0,0,.12);cursor:pointer;text-align:left;width:100%}
+.drop:hover{border-color:var(--acc)}
+.drop .n{font:600 40px/1 "Barlow Condensed",sans-serif;color:var(--edge)}
+.drop h3{margin:6px 0 4px;font:600 22px/1.15 "Barlow Condensed",sans-serif}
+.drop p{margin:0;color:var(--dim);font-size:14px}
+.drop.done{border-style:solid;border-color:#4c4a43}.drop.done .n::after{content:" ✓";color:var(--acc)}
+.empty .note{grid-column:1/-1;color:var(--dim);font-size:13px;margin:0}
+.empty .note.warn{color:#ffd2c9;background:rgba(255,91,69,.14);border:1px solid #7a2d22;border-radius:10px;padding:12px 14px;font-size:14.5px}
+.status{position:absolute;left:12px;bottom:12px;right:12px;display:flex;gap:10px;align-items:center;pointer-events:none}
+.status span{background:rgba(16,16,15,.86);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;max-width:100%}
+.status span.err{border-color:#7a2d22;color:#ffb4a8}
+.status span:empty{display:none}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid #5a5850;border-top-color:var(--acc);display:inline-block;vertical-align:-2px;margin-right:8px;animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+.dz{position:fixed;inset:0;background:rgba(255,91,69,.12);border:3px dashed var(--acc);display:none;place-items:center;z-index:9;font:600 34px "Barlow Condensed",sans-serif;pointer-events:none}
+body.dragging .dz{display:grid}
+</style>
+  <section class="viewer" id="viewer" aria-label="Preview">
+    <canvas id="cv" width="3" height="2" hidden></canvas>
+    <div class="empty" id="empty">
+      <button class="drop" id="dropLuts" type="button"><div class="n">1</div><h3>Add your LUTs</h3><p>Drop Fujifilm, Leica or ARRI LUT zips, or .cube files. They're remembered in this browser.</p></button>
+      <button class="drop" id="dropPhotos" type="button"><div class="n">2</div><h3>Add raw photos</h3><p>.ARW files from your A7 IV (other raw formats work too). Drop as many as you like.</p></button>
+      <p class="note warn" id="fileWarn" hidden>You opened <b>index.html</b> directly, so the browser blocks the raw decoder and can't read the luts and photos folders. Close this tab and double-click <b>Start Film LUT Lab.command</b> in the same folder instead.</p>
+      <p class="note">Every look appears on the film strip below the photo. Pick one, fine-tune exposure and white balance, then export a JPEG or 16-bit TIFF for Lightroom.</p>
+    </div>
+    <div class="status" aria-live="polite"><span id="status"></span></div>
+  </section>
+  <div class="dz">Drop raws, .cube files or the LUT zip</div>
+
+<style>
+.stripwrap{grid-column:2;border-top:1px solid var(--line);background:var(--film);padding:8px 0 10px}
+.striphead{display:flex;align-items:center;gap:8px;padding:0 12px 6px;flex-wrap:wrap}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.tab{min-height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--line);background:none;cursor:pointer;font-size:13px;color:var(--dim)}
+.tab[aria-pressed=true]{border-color:var(--edge);color:var(--edge)}
+.nav{width:40px;min-height:32px;padding:0}
+.reel{position:relative;display:flex;align-items:flex-start;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:14px 12px;scrollbar-width:thin;
+  background-image:radial-gradient(circle,#2e2c29 3.2px,transparent 3.8px),radial-gradient(circle,#2e2c29 3.2px,transparent 3.8px);
+  background-size:16px 10px;background-repeat:repeat-x;background-position:4px 1px,4px calc(100% - 1px);background-attachment:local}
+.frame{flex:none;scroll-snap-align:start;width:164px;padding:0;border:0;background:none;cursor:pointer;text-align:left}
+.frame canvas,.frame .ph{display:block;width:164px;height:110px;object-fit:contain;border:2px solid #000;border-radius:2px;background:#050505}
+.frame span{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-top:5px;font:500 15px/1.15 "Barlow Condensed",sans-serif;color:var(--edge)}
+.frame span b{font-weight:500;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-height:2.3em}
+.frame span i{font-style:normal;color:#8a8577;font-size:13px;white-space:nowrap}
+.frame[aria-pressed=true] canvas,.frame[aria-pressed=true] .ph{border-color:var(--acc)}
+.frame[aria-pressed=true] span{color:var(--acc)}
+.reel .none{color:var(--dim);font-size:13.5px;padding:18px 4px;margin:0}
+</style>
+  <section class="stripwrap" aria-label="Film looks">
+    <div class="striphead">
+      <div class="tabs" id="tabs"></div>
+      <button class="btn nav" id="prevLut" type="button" aria-label="Previous look">‹</button>
+      <button class="btn nav" id="nextLut" type="button" aria-label="Next look">›</button>
+    </div>
+    <div class="reel" id="reel"><p class="none">No LUTs yet. Add the zip you downloaded from Fujifilm (or .cube files).</p></div>
+  </section>
+
+<style>
+.side{grid-column:3;grid-row:1/3;border-left:1px solid var(--line);overflow:auto;padding:12px 14px 24px;background:var(--panel)}
+.blk{padding:12px 0 14px;border-bottom:1px solid var(--line)}
+.blk:last-child{border-bottom:0}
+.look{font:600 34px/1.05 "Barlow Condensed",sans-serif;margin:0 0 8px;color:var(--ink)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lbl{color:var(--dim);font-size:13px}
+select{min-height:40px;border-radius:8px;border:1px solid var(--line);background:#24241f;padding:0 10px;font-size:15px}
+.sl{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px;margin:6px 0 2px}
+.sl label{font-size:14px;cursor:pointer;user-select:none}
+.sl output{font-variant-numeric:tabular-nums;color:var(--edge);font-size:14px;min-width:52px;text-align:right}
+.sl input{grid-column:1/-1;width:100%;height:30px;accent-color:var(--acc);cursor:pointer}
+.hint{color:var(--dim);font-size:12.5px;margin:4px 0 0;overflow-wrap:anywhere}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{min-height:38px;padding:0 12px;border:0;background:none;cursor:pointer;font-size:14px;color:var(--dim)}
+.seg button[aria-pressed=true]{background:#33322d;color:var(--ink)}
+.full{width:100%;margin-top:8px}
+details summary{cursor:pointer;color:var(--dim);font-size:13.5px}
+details p{color:var(--dim);font-size:13px;margin:8px 0 0}
+.linkish{background:none;border:0;color:var(--dim);text-decoration:underline;cursor:pointer;padding:4px 0;font-size:13px}
+</style>
+  <aside class="side" aria-label="Adjustments and export">
+    <div class="blk">
+      <h2>Film</h2>
+      <p class="look" id="lookName">—</p>
+      <div class="row"><span class="lbl">LUT input</span>
+        <select id="logSel" aria-label="LUT input curve">
+          <option value="flog2">F-Log2 / F-Gamut</option>
+          <option value="flog2c">F-Log2 C / F-Gamut C</option>
+          <option value="flog">F-Log / F-Gamut</option>
+          <option value="llog">L-Log / BT.2020 (Leica)</option>
+          <option value="logc3">LogC3 / ARRI Wide Gamut 3</option>
+        </select></div>
+      <p class="hint" id="logHint">Detected from the LUT's file name.</p>
+      <button class="btn full" id="allLook" type="button">Use this look for all photos</button>
+    </div>
+    <div class="blk">
+      <h2>Light</h2>
+      <div class="sl"><label for="ev" title="Double-click to reset">Exposure</label><output id="evO">0.00 EV</output><input type="range" id="ev" min="-3" max="3" step="0.05" value="0"></div>
+      <div class="row"><button class="btn" id="autoEv" type="button">Auto</button><button class="btn" id="resetEv" type="button">Camera exposure</button></div>
+      <div class="sl"><label for="hl" title="Double-click to reset">Highlight stretch</label><output id="hlO">100%</output><input type="range" id="hl" min="0" max="100" step="1" value="100"></div>
+      <p class="hint">At 100% the brightest raw value reaches the film's white, like an in-camera JPEG. Lower it for softer, greyer highlights, as the LUT would show video.</p>
+    </div>
+    <div class="blk">
+      <h2>Colour</h2>
+      <div class="sl"><label for="temp" title="Double-click to reset">Temperature</label><output id="tempO">0</output><input type="range" id="temp" min="-200" max="200" step="1" value="0"></div>
+      <div class="sl"><label for="tint" title="Double-click to reset">Tint</label><output id="tintO">0</output><input type="range" id="tint" min="-200" max="200" step="1" value="0"></div>
+      <div class="row"><button class="btn" id="pick" type="button" aria-pressed="false">Pick neutral</button><button class="btn" id="resetWb" type="button">As shot</button></div>
+      <p class="hint">Shifts on top of the camera's white balance. Pick neutral, then click something grey or white in the photo.</p>
+    </div>
+    <div class="blk">
+      <h2>Export</h2>
+      <div class="row" style="margin-bottom:8px"><span class="lbl">Looks</span><div class="seg" role="group" aria-label="Looks to export"><button type="button" data-looks="all" aria-pressed="true">Every look</button><button type="button" data-looks="one" aria-pressed="false">This look</button></div></div>
+      <div class="row"><div class="seg" role="group" aria-label="Format"><button type="button" data-fmt="jpg" aria-pressed="true">JPEG</button><button type="button" data-fmt="tif" aria-pressed="false">TIFF 16-bit</button></div></div>
+      <div class="sl" id="qRow"><label for="q">JPEG quality</label><output id="qO">95</output><input type="range" id="q" min="70" max="100" step="1" value="95"></div>
+      <div class="row" style="margin-top:6px"><span class="lbl">Size</span>
+        <select id="size" aria-label="Export size"><option value="0">Full resolution</option><option value="3840">About 3840 px long edge</option><option value="2048">About 2048 px long edge</option></select></div>
+      <button class="btn pri full" id="expAll" type="button" disabled>Run all</button>
+      <button class="btn full" id="exp1" type="button" disabled>Export this photo</button>
+      <p class="hint" id="expHint">Export keeps the capture date, camera, lens and exposure data, so Lightroom sorts the files next to your raws.</p>
+    </div>
+    <div class="blk">
+      <details><summary>What happens to your raw</summary>
+        <p>The raw is demosaiced with LibRaw into linear Rec.2020 (the same primaries as F-Gamut) using the camera's white balance. Exposure is set so camera-metered mid-grey lands at 18%, then the image is encoded with the log curve the LUT expects: Fujifilm's published F-Log2 or F-Log (F-Gamut, or F-Gamut C for F-Log2 C), Leica's L-Log (BT.2020) or ARRI's LogC3 (ARRI Wide Gamut 3). Then the LUT is applied with tetrahedral interpolation. Output is Rec.709/sRGB.</p>
+        <p>It's a Fujifilm, Leica or ARRI look on Sony colour, not their camera: close in tone and palette, not identical to an in-camera JPEG.</p>
+        <p>Raw decoding by LibRaw (libraw-wasm); zip handling by fflate. Your LUT files stay in this browser and are never redistributed.</p>
+      </details>
+      <button class="linkish" id="forget" type="button">Forget saved LUTs</button>
+    </div>
+  </aside>
+</main>
+
+<style>
+@media (max-width:1000px){
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;height:auto}
+  .files{grid-row:auto;order:4;border-right:0;border-top:1px solid var(--line);flex-direction:column}
+  #fileList{display:flex;gap:8px;overflow-x:auto}
+  .file{width:220px;flex:none}
+  .viewer{order:1;height:62vh;min-height:320px}
+  .stripwrap{grid-column:auto;order:2}
+  .side{grid-column:auto;grid-row:auto;order:3;border-left:0}
+}
+@media (max-width:600px){.top h1{font-size:26px}.viewer{height:52vh}.frame{width:132px}.frame canvas,.frame .ph{width:132px;height:88px}}
+</style>
+
+<script src="lib/fflate.js"></script>
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ORDER = ['Provia', 'Velvia', 'Astia', 'Classic Chrome', 'Reala Ace', 'Pro Neg. Hi', 'Pro Neg. Std', 'Classic Neg.', 'Nostalgic Neg.', 'Eterna', 'Eterna Bleach Bypass', 'Acros', 'Acros + Ye', 'Acros + R', 'Acros + G', 'Monochrome', 'Monochrome + Ye', 'Monochrome + R', 'Monochrome + G', 'Sepia', 'WDR', 'Rec.709', 'Flat log'];
+const SIMS = [['ACROSYE', 'Acros + Ye'], ['ACROSR', 'Acros + R'], ['ACROSG', 'Acros + G'], ['MONOCHROMEYE', 'Monochrome + Ye'], ['MONOCHROMER', 'Monochrome + R'], ['MONOCHROMEG', 'Monochrome + G'], ['ETERNABLEACHBYPASS', 'Eterna Bleach Bypass'], ['ETERNABB', 'Eterna Bleach Bypass'], ['BLEACHBYPASS', 'Eterna Bleach Bypass'], ['CLASSICCHROME', 'Classic Chrome'], ['CLASSICNEG', 'Classic Neg.'], ['NOSTALGICNEG', 'Nostalgic Neg.'], ['REALAACE', 'Reala Ace'], ['PRONEGSTD', 'Pro Neg. Std'], ['PRONEGSTANDARD', 'Pro Neg. Std'], ['PRONEGHI', 'Pro Neg. Hi'], ['ETERNA', 'Eterna'], ['PROVIA', 'Provia'], ['VELVIA', 'Velvia'], ['ASTIA', 'Astia'], ['ACROS', 'Acros'], ['MONOCHROME', 'Monochrome'], ['SEPIA', 'Sepia'], ['WDR', 'WDR']];
+const LOGN = { flog2: 'F-Log2', flog2c: 'F-Log2 C', flog: 'F-Log', llog: 'L-Log', logc3: 'ARRI LogC3' };
+const LEICA = [['SPECTRA', 'Spectra'], ['PURE', 'Pure'], ['CINE', 'Cine'], ['CONTEMPORARY', 'Contemporary'], ['ETERNAL', 'Eternal'], ['SELENIUM', 'Selenium'], ['CHROME', 'Chrome'], ['CLASSIC', 'Classic'], ['NATURAL', 'Natural'], ['BRASS', 'Brass'], ['SEPIA', 'Sepia'], ['TEAL', 'Teal'], ['SILVER', 'Silver'], ['BLEACH', 'Bleach'], ['BLUE', 'Blue']];
+const LEICA_ORDER = ['Pure', 'Cine', 'Spectra', 'Classic', 'Natural'];
+// Film strip groups: every brand's main set together, then Fujifilm's alternate log versions.
+const isMain = (l) => l.log === 'flog2' || l.log === 'llog' || l.log === 'logc3';
+const GROUPS = [
+  { id: 'main', name: 'All looks', test: isMain },
+  { id: 'fujifilm', name: 'Fujifilm', test: (l) => isMain(l) && /^Fujifilm - /.test(l.name), brand: true },
+  { id: 'leica', name: 'Leica', test: (l) => isMain(l) && /^Leica - /.test(l.name), brand: true },
+  { id: 'arri', name: 'ARRI', test: (l) => isMain(l) && /^ARRI - /.test(l.name), brand: true },
+  { id: 'arrifilm', name: 'ARRI film & period', test: (l) => isMain(l) && /^ARRI - [38]\d{3} /.test(l.name), brand: true },
+  { id: 'flog2c', name: 'Fujifilm F-Log2 C', test: (l) => l.log === 'flog2c' },
+  { id: 'flog', name: 'Fujifilm F-Log', test: (l) => l.log === 'flog' },
+];
+const groupOf = (l) => (GROUPS.find((g) => !g.brand && g.test(l)) || GROUPS[0]).id;
+const RAW_RE = /\.(arw|dng|nef|cr2|cr3|raf|orf|rw2|pef|srw|3fr|iiq|nrw|sr2|srf|erf|mef|mos|kdc|x3f)$/i;
+const DEV = { outputBps: 16, outputColor: 8, gamm: [1, 1, 0, 0, 0, 0], noAutoBright: true, useCameraWb: true, highlight: 0, userQual: 3 };
+const S = { files: [], cur: null, luts: [], group: 'main', lastLut: null, fmt: 'jpg', q: 95, size: 0, looks: 'all', picking: false, exporting: false, api: false, oldServer: false };
+let nid = 0;
+
+/* ---- workers ---- */
+const FILE_MODE = location.protocol === 'file:';
+if (FILE_MODE) $('#fileWarn').hidden = false;
+let proc = null;
+try { proc = new Worker('proc.js'); } catch (e) { proc = null; }
+if (!proc) proc = { postMessage() {}, set onmessage(f) {}, set onerror(f) {} };
+let rid = 0; const waits = new Map();
+proc.onmessage = (e) => { const { id, ok, err, ...r } = e.data; const w = waits.get(id); if (!w) return; waits.delete(id); ok ? w.res(r) : w.rej(new Error(err)); };
+proc.onerror = (e) => status('Colour engine failed to start: ' + (e.message || 'unknown error'), 'err');
+const call = (type, p = {}, tr = []) => new Promise((res, rej) => { const id = ++rid; waits.set(id, { res, rej }); proc.postMessage({ id, type, ...p }, tr); });
+let LRmod = null;
+const getLR = () => LRmod || (LRmod = import('./lib/libraw/index.js'));
+async function openRaw(file, opts) {
+  const { default: LibRaw } = await getLR();
+  const raw = new LibRaw();
+  try { await raw.open(new Uint8Array(await file.arrayBuffer()), opts); } catch (e) { raw.dispose(); throw e; }
+  return raw;
+}
+
+/* ---- status ---- */
+let stT = 0;
+function status(msg, kind) {
+  const el = $('#status'); clearTimeout(stT);
+  el.className = kind === 'err' ? 'err' : '';
+  el.innerHTML = kind === 'busy' ? '<i class="spin"></i>' + esc(msg) : esc(msg);
+  if (kind !== 'busy' && msg) stT = setTimeout(() => { el.textContent = ''; }, kind === 'err' ? 9000 : 4000);
+}
+
+/* ---- storage (this browser only) ---- */
+const IDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    try { const r = indexedDB.open('film-lut-lab', 1); r.onupgradeneeded = () => r.result.createObjectStore('luts', { keyPath: 'key' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); }
+  }));
+  const tx = async (mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction('luts', mode); const q = fn(t.objectStore('luts')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); };
+  return { put: (r) => tx('readwrite', (s) => s.put(r)).catch(() => {}), del: (k) => tx('readwrite', (s) => s.delete(k)).catch(() => {}), all: () => tx('readonly', (s) => s.getAll()).catch(() => []), clear: () => tx('readwrite', (s) => s.clear()).catch(() => {}) };
+})();
+
+/* ---- LUTs ---- */
+function describe(path) {
+  const file = path.split('/').pop(), base = file.replace(/\.cube$/i, '');
+  const parts = base.split(/[_\-\s]to[_\-\s]/i);
+  const src = parts.length > 1 ? parts[0] : '', dst = parts.length > 1 ? parts.slice(1).join(' ') : base;
+  const U = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const det = (u) => /LOGC3/.test(u) ? 'logc3' : /LLOG/.test(u) ? 'llog' : /FLOG2C|FGAMUTC/.test(u) ? 'flog2c' : /FLOG2/.test(u) ? 'flog2' : /FLOG/.test(u) ? 'flog' : null;
+  const up = U(path);
+  const brand = /ARRI|LOGC/.test(up) ? 'ARRI' : /LEICA|LLOG/.test(up) ? 'Leica' : /FUJI|FLOG|FGAMUT|ETERNA|PROVIA|VELVIA|ASTIA|ACROS|REALA|XH2|X100|GFX/.test(up) ? 'Fujifilm' : '';
+  const log = det(U(src)) || det(U(base)) || det(up) || (brand === 'Leica' ? 'llog' : 'flog2');
+  const ud = U(dst);
+  const hdr = /2020|2100|HLG|HDR|PQ/.test(ud) && !/709/.test(ud);
+  let sim = /^FLOG2?C?(BT)?709/.test(ud) ? 'Flat log' : null;
+  if (!sim && brand === 'ARRI') { const m = /^(\d{4})[-_ ]+(.+)$/.exec(base); sim = m ? m[1] + ' ' + m[2].replace(/[-_]+/g, ' ') : base.replace(/[-_]+/g, ' '); }
+  if (!sim && brand === 'Leica') for (const [k, v] of LEICA) if (up.includes(k)) { sim = v; break; }
+  if (!sim) for (const [k, v] of SIMS) if (ud.includes(k)) { sim = v; break; }
+  if (!sim) {
+    sim = dst.replace(/[_\s]*\d+\s*grid.*$/i, '').replace(/[_\s]*V(er)?\.?\s*[\d.]+$/i, '').replace(/BT\.?\s*709/i, '').replace(/[_]+/g, ' ').trim();
+    sim = sim ? sim.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : 'Rec.709';
+  }
+  const approx = /APPROX/.test(ud);
+  if (approx) sim += ' ≈';
+  if (brand) sim = brand + ' - ' + sim;
+  return { file, log, hdr, sim, approx, guessed: !det(up) };
+}
+const rank = (n) => {
+  const m = /^(Fujifilm|Leica|ARRI) - (.*?)( ≈)?$/.exec(n), brand = m ? m[1] : '', base = m ? m[2] : n.replace(/ ≈$/, '');
+  if (brand === 'ARRI') return 1000 + (parseInt(base, 10) || 9999) / 10000;   // ARRI's own numbering
+  const list = brand === 'Leica' ? LEICA_ORDER : ORDER, i = list.indexOf(base);
+  return (brand === 'Leica' ? 100 : brand === 'Fujifilm' ? 0 : 2000) + (i < 0 ? 99 : i);
+};
+const sortLuts = () => S.luts.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+const lutBy = (k) => S.luts.find((l) => l.key === k);
+const lutOf = (f) => (f && lutBy(f.s.lut)) || null;
+const groupLuts = () => { const g = GROUPS.find((x) => x.id === S.group) || GROUPS[0]; return S.luts.filter(g.test); };
+
+async function readLutSources(files) {
+  const out = [];
+  const fromZip = (u8, prefix) => {
+    const z = fflate.unzipSync(u8, { filter: (fi) => !/(^|\/)(__MACOSX|\._)/.test(fi.name) && /\.(cube|zip)$/i.test(fi.name) });
+    for (const [p, d] of Object.entries(z)) {
+      if (/\.zip$/i.test(p)) fromZip(d, prefix + p + '/');
+      else out.push({ path: prefix + p, text: new TextDecoder().decode(d) });
+    }
+  };
+  for (const f of files) {
+    if (/\.zip$/i.test(f.name)) fromZip(new Uint8Array(await f.arrayBuffer()), f.name + '/');
+    else if (/\.cube$/i.test(f.name)) out.push({ path: f.name, text: await f.text() });
+  }
+  return out;
+}
+
+async function addLuts(files) {
+  status('Reading LUTs…', 'busy');
+  let srcs;
+  try { srcs = await readLutSources(files); } catch (e) { status('Could not read that file: ' + e.message, 'err'); return; }
+  if (!srcs.length) { status('No .cube files found in what you added.', 'err'); return; }
+  await addLutSources(srcs);
+}
+async function addLutSources(srcs, persist = true) {
+  let hdr = 0, added = 0, failed = 0;
+  const cands = [];
+  for (const s of srcs) {
+    const d = describe(s.path);
+    if (d.hdr) { hdr++; continue; }
+    const N = +((s.text.match(/LUT_3D_SIZE\s+(\d+)/i) || [])[1] || 0);
+    const dup = S.luts.find((l) => l.log === d.log && l.name === d.sim) || cands.find((c) => c.d.log === d.log && c.d.sim === d.sim);
+    if (dup) {
+      const dn = dup.N || dup.n;
+      if (dn >= N) continue;
+      if (dup.n !== undefined) { cands.splice(cands.indexOf(dup), 1); } else { S.luts.splice(S.luts.indexOf(dup), 1); call('dropLuts', { keys: [dup.key] }); IDB.del(dup.key); }
+    }
+    cands.push({ s, d, n: N });
+  }
+  for (let i = 0; i < cands.length; i += 4) {
+    const batch = cands.slice(i, i + 4).map((c) => ({ c, key: 'L' + Date.now().toString(36) + (++nid) }));
+    status(`Loading LUTs… ${Math.min(i + 4, cands.length)} / ${cands.length}`, 'busy');
+    const r = await call('addLuts', { items: batch.map((b) => ({ key: b.key, text: b.c.s.text, log: b.c.d.log })) });
+    for (const x of r.res) {
+      const b = batch.find((y) => y.key === x.key);
+      if (!x.ok) { failed++; continue; }
+      const meta = { key: x.key, name: b.c.d.sim, log: b.c.d.log, N: x.N, file: b.c.d.file, guessed: b.c.d.guessed, approx: b.c.d.approx };
+      S.luts.push(meta); added++;
+      if (persist) IDB.put({ ...meta, min: x.min, max: x.max, q: x.q });
+    }
+  }
+  sortLuts();
+  pickGroup();
+  if (!S.lastLut || !lutBy(S.lastLut)) S.lastLut = (groupLuts()[0] || S.luts[0] || {}).key || null;
+  for (const f of S.files) if (!lutBy(f.s.lut)) f.s.lut = S.lastLut;
+  renderTabs(); renderReel(); syncPanel(); updEmpty(); draw(); strip();
+  if (!added && !failed && !hdr) { status(`All ${S.luts.length} looks are loaded.`); return; }
+  const bits = [`${added} look${added === 1 ? '' : 's'} added`];
+  if (hdr) bits.push(`${hdr} HDR LUT${hdr === 1 ? '' : 's'} skipped`);
+  if (failed) bits.push(`${failed} could not be read`);
+  status(bits.join(' · '), failed && !added ? 'err' : '');
+}
+
+function pickGroup() {
+  const has = (id) => { const g = GROUPS.find((x) => x.id === id); return !!g && S.luts.some(g.test); };
+  if (!has(S.group)) S.group = (GROUPS.find((g) => has(g.id)) || GROUPS[0]).id;
+}
+
+/* ---- photos ---- */
+function addPhotos(files) {
+  const list = [...files].filter((f) => RAW_RE.test(f.name));
+  if (!list.length) { status('Those files are not raw photos.', 'err'); return; }
+  for (const file of list) {
+    if (S.files.some((f) => f.name === file.name && f.file.size === file.size)) continue;
+    S.files.push({ id: 'F' + (++nid), file, name: file.name, s: { lut: S.lastLut, ev: 0, temp: 0, tint: 0, hl: 100 }, thumb: '', meta: null, err: '', ready: false, auto: 0 });
+  }
+  renderFiles(); updEmpty();
+  if (!S.cur && S.files.length) select(S.files[0]);
+  loadThumbs();
+}
+
+let thumbing = false;
+async function loadThumbs() {
+  if (thumbing) return; thumbing = true;
+  try {
+    for (const f of S.files) {
+      if (f.meta || f.err) continue;
+      let raw = null;
+      try {
+        raw = await openRaw(f.file, {});
+        f.meta = await raw.metadata(true);
+        try { const t = await raw.thumbnailData(); if (t && t.format === 'jpeg') f.thumb = await makeThumb(t, f.meta.flip); } catch (e) { /* no embedded preview */ }
+      } catch (e) { f.err = 'Could not open this raw'; }
+      finally { if (raw) raw.dispose(); }
+      renderFiles();
+    }
+  } finally { thumbing = false; }
+  if (S.files.some((f) => !f.meta && !f.err)) loadThumbs();
+}
+// EXIF orientation of a JPEG (1 when absent). Browsers already apply it when decoding.
+function jpegOrientation(u8) {
+  if (u8[0] !== 0xff || u8[1] !== 0xd8) return 1;
+  let p = 2;
+  while (p + 10 < u8.length && u8[p] === 0xff) {
+    const m = u8[p + 1], len = (u8[p + 2] << 8) | u8[p + 3];
+    if (m === 0xda) break;
+    if (m === 0xe1 && u8[p + 4] === 0x45 && u8[p + 5] === 0x78 && u8[p + 6] === 0x69 && u8[p + 7] === 0x66) {
+      const t = p + 10, le = u8[t] === 0x49;
+      const g16 = (o) => le ? u8[o] | (u8[o + 1] << 8) : (u8[o] << 8) | u8[o + 1];
+      const g32 = (o) => (le ? u8[o] | (u8[o + 1] << 8) | (u8[o + 2] << 16) | (u8[o + 3] << 24) : (u8[o] << 24) | (u8[o + 1] << 16) | (u8[o + 2] << 8) | u8[o + 3]) >>> 0;
+      const ifd = t + g32(t + 4), n = g16(ifd);
+      for (let i = 0; i < n && ifd + 14 + i * 12 <= u8.length; i++) { const e = ifd + 2 + i * 12; if (g16(e) === 0x0112) return g16(e + 8) || 1; }
+      return 1;
+    }
+    p += 2 + len;
+  }
+  return 1;
+}
+async function makeThumb(t, flip) {
+  const jpeg = t.data;
+  const bmp = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }));
+  const sc = 160 / Math.max(bmp.width, bmp.height), w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
+  // If the preview carries its own orientation (or the browser already turned it), don't turn it again.
+  const turned = jpegOrientation(jpeg) !== 1 || (t.width && t.height && t.width !== t.height && bmp.width === t.height && bmp.height === t.width);
+  const rot = turned ? 0 : flip === 6 ? 90 : flip === 5 ? -90 : flip === 3 ? 180 : 0, sw = Math.abs(rot) === 90;
+  const c = document.createElement('canvas'); c.width = sw ? h : w; c.height = sw ? w : h;
+  const x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(rot * Math.PI / 180); x.drawImage(bmp, -w / 2, -h / 2, w, h);
+  bmp.close();
+  return c.toDataURL('image/jpeg', 0.8);
+}
+
+function updTop() {
+  const ready = S.files.filter((x) => !x.err && lutOf(x)).length;
+  $('#expTop').disabled = !ready || S.exporting;
+  $('#expTop').textContent = S.exporting ? 'Exporting…' : `Export ${ready || 'all'} photo${ready === 1 ? '' : 's'}`;
+}
+function renderFiles() {
+  updTop();
+  const el = $('#fileList');
+  if (!S.files.length) { el.innerHTML = '<p class="none">No photos yet.</p>'; return; }
+  el.innerHTML = S.files.map((f) => {
+    const m = f.meta, L = lutOf(f);
+    const sub = f.err ? `<small class="err">${esc(f.err)}</small>` : `<small>${esc(L ? L.name : (m ? m.camera_model || '' : 'Reading…'))}${f.exported ? ' · exported' : ''}</small>`;
+    return `<button class="file" type="button" data-id="${esc(f.id)}" aria-current="${f === S.cur}"><span class="th" style="${f.thumb ? `background-image:url(${f.thumb})` : ''}"></span><span><b>${esc(f.name)}</b>${sub}</span></button>`;
+  }).join('');
+}
+
+let selTok = 0;
+async function select(f) {
+  S.cur = f; const tok = ++selTok;
+  renderFiles(); syncPanel(); markReel();
+  if (f.ready && (await call('has', { fid: f.id })).has) { draw(); strip(); return; }
+  f.ready = false;
+  status('Developing ' + f.name + '…', 'busy');
+  let raw = null;
+  try {
+    raw = await openRaw(f.file, { ...DEV, halfSize: true });
+    const img = await raw.imageData();
+    if (!f.meta) { try { f.meta = await raw.metadata(true); } catch (e) {} }
+    raw.dispose(); raw = null;
+    const r = await call('img', { fid: f.id, w: img.width, h: img.height, data: img.data }, [img.data.buffer]);
+    f.ready = true; f.auto = r.auto;
+    if (tok !== selTok) return;
+    status('');
+    draw(); strip();
+  } catch (e) {
+    if (raw) raw.dispose();
+    f.err = 'Could not develop this raw'; renderFiles();
+    if (tok === selTok) status(location.protocol === 'file:' || /cross-origin|CORS/i.test(e.message || '')
+      ? 'The raw decoder is blocked because the app was opened as a file. Start it with "Start Film LUT Lab.command".'
+      : f.name + ': ' + (e.message || 'could not be decoded') + '. Try Chrome or the Claude desktop app.', 'err');
+  }
+}
+
+/* ---- drawing ---- */
+const cv = $('#cv');
+let drawing = false, again = false;
+async function draw() {
+  if (drawing) { again = true; return; }
+  drawing = true;
+  try {
+    do {
+      again = false;
+      const f = S.cur, L = lutOf(f);
+      if (!f || !f.ready || !L) break;
+      const r = await call('render', { fid: f.id, key: L.key, s: f.s });
+      if (f !== S.cur) continue;
+      if (cv.width !== r.w || cv.height !== r.h) { cv.width = r.w; cv.height = r.h; }
+      cv.getContext('2d').putImageData(new ImageData(r.px, r.w, r.h), 0, 0);
+      cv.hidden = false; $('#empty').hidden = true;
+    } while (again);
+  } catch (e) { status(e.message, 'err'); }
+  finally { drawing = false; }
+}
+let stripping = false, stripAgain = false;
+async function strip() {
+  if (stripping) { stripAgain = true; return; }
+  stripping = true;
+  try {
+    do {
+      stripAgain = false;
+      const f = S.cur, keys = groupLuts().map((l) => l.key);
+      if (!f || !f.ready || !keys.length) break;
+      const r = await call('strip', { fid: f.id, s: f.s, keys });
+      if (f !== S.cur) continue;
+      for (const it of r.list) {
+        const c = document.querySelector(`.frame[data-key="${it.key}"] canvas`);
+        if (!c) continue;
+        c.width = r.w; c.height = r.h; c.getContext('2d').putImageData(new ImageData(it.px, r.w, r.h), 0, 0);
+      }
+    } while (stripAgain);
+  } catch (e) { /* strip is best-effort */ }
+  finally { stripping = false; }
+}
+
+function renderTabs() {
+  const nMain = S.luts.filter(isMain).length;
+  // brand tabs only when the main set mixes brands
+  const gs = GROUPS.map((g) => ({ ...g, n: S.luts.filter(g.test).length })).filter((g) => g.n && !(g.brand && g.n === nMain));
+  $('#tabs').innerHTML = gs.length > 1 ? gs.map((g) => `<button class="tab" type="button" data-g="${g.id}" aria-pressed="${g.id === S.group}">${g.name} · ${g.n}</button>`).join('')
+    : (gs.length ? `<span class="lbl">${gs[0].name} · ${gs[0].n}</span>` : '');
+}
+function renderReel() {
+  const ls = groupLuts();
+  $('#reel').innerHTML = ls.length ? ls.map((l) => `<button class="frame" type="button" data-key="${esc(l.key)}" aria-pressed="false" title="${esc(l.file)}"><canvas width="3" height="2"></canvas><span><b>${esc(l.name)}</b><i>${l.N}³</i></span></button>`).join('')
+    : '<p class="none">No LUTs yet. Add the zip you downloaded from Fujifilm (or .cube files).</p>';
+  markReel();
+}
+function markReel() {
+  const k = S.cur ? S.cur.s.lut : S.lastLut;
+  document.querySelectorAll('.frame').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.key === k)));
+}
+function setLut(key, scroll) {
+  S.lastLut = key;
+  if (S.cur) S.cur.s.lut = key;
+  markReel(); syncPanel(); renderFiles(); draw();
+  if (scroll) { const b = document.querySelector(`.frame[data-key="${key}"]`); if (b) b.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); }
+}
+function stepLut(d) {
+  const ls = groupLuts(); if (!ls.length) return;
+  const k = S.cur ? S.cur.s.lut : S.lastLut;
+  let i = ls.findIndex((l) => l.key === k); i = i < 0 ? 0 : (i + d + ls.length) % ls.length;
+  setLut(ls[i].key, true);
+}
+
+/* ---- panel ---- */
+const SL = { ev: (v) => (v > 0 ? '+' : '') + (+v).toFixed(2) + ' EV', hl: (v) => v + '%', temp: (v) => (v > 0 ? '+' : '') + v, tint: (v) => (v > 0 ? '+' : '') + v };
+function syncPanel() {
+  const f = S.cur, L = lutOf(f) || lutBy(S.lastLut);
+  $('#lookName').textContent = L ? L.name : '—';
+  $('#logSel').value = L ? L.log : 'flog2'; $('#logSel').disabled = !L;
+  $('#logHint').textContent = L ? (L.approx ? 'Approximation made for this app from Fujifilm\'s LUTs (≈). Fujifilm publishes no LUT for this look.' : L.guessed && L.log === 'llog' ? 'Leica LUT: L-Log / BT.2020 input, as Leica specifies for its LUTs.' : L.guessed ? `Not in the file name — assumed ${LOGN[L.log]}. Change it if the LUT says otherwise.` : 'Detected from the LUT name and folder: ' + L.file) : 'Add LUTs to begin.';
+  for (const k of Object.keys(SL)) { const v = f ? f.s[k] : (k === 'hl' ? 100 : 0); $('#' + k).value = v; $('#' + k + 'O').textContent = SL[k](v); $('#' + k).disabled = !f; }
+  const nl = groupLuts().length, all = S.looks === 'all', ok = S.files.filter((x) => !x.err);
+  $('#exp1').disabled = !(f && (all ? nl : L)) || S.exporting;
+  $('#expAll').disabled = !(ok.length && (all ? nl : ok.some((x) => lutOf(x)))) || S.exporting;
+  const nf = ok.length, n = all ? nf * nl : nf;
+  $('#expAll').textContent = all ? `Run all: ${nf} photo${nf === 1 ? '' : 's'} × ${nl} look${nl === 1 ? '' : 's'}` : `Export all ${nf} photo${nf === 1 ? '' : 's'}`;
+  $('#exp1').textContent = all && nl > 1 ? `Export this photo in all ${nl} looks` : 'Export this photo';
+  updTop();
+  $('#expHint').textContent = (S.oldServer ? 'The launcher in Terminal is out of date, so exports download as a .zip. Close the Terminal window and start the app again to save straight into exports/. ' : S.api ? 'Saved straight into the exports folder of your project, one subfolder per run. ' : n > 1 && S.fmt === 'jpg' ? 'JPEGs come in one .zip. ' : n > 1 ? 'Each TIFF is saved separately. ' : '') + 'Files keep the capture date, camera, lens and exposure data, so Lightroom sorts them next to your raws.';
+  $('#qRow').hidden = S.fmt !== 'jpg';
+}
+for (const k of Object.keys(SL)) {
+  const el = $('#' + k);
+  el.addEventListener('input', () => { if (!S.cur) return; S.cur.s[k] = +el.value; $('#' + k + 'O').textContent = SL[k](+el.value); draw(); });
+  el.addEventListener('change', () => strip());
+  document.querySelector(`label[for=${k}]`).addEventListener('dblclick', () => { if (!S.cur) return; S.cur.s[k] = k === 'hl' ? 100 : 0; syncPanel(); draw(); strip(); });
+}
+$('#autoEv').onclick = () => { if (!S.cur) return; S.cur.s.ev = S.cur.auto; syncPanel(); draw(); strip(); };
+$('#resetEv').onclick = () => { if (!S.cur) return; S.cur.s.ev = 0; syncPanel(); draw(); strip(); };
+$('#resetWb').onclick = () => { if (!S.cur) return; S.cur.s.temp = 0; S.cur.s.tint = 0; syncPanel(); draw(); strip(); };
+$('#pick').onclick = () => { S.picking = !S.picking; $('#pick').setAttribute('aria-pressed', String(S.picking)); $('#viewer').classList.toggle('picking', S.picking); if (S.picking) status('Click something neutral grey or white in the photo.'); };
+cv.addEventListener('click', async (e) => {
+  if (!S.picking || !S.cur) return;
+  const r = cv.getBoundingClientRect(), sc = Math.min(r.width / cv.width, r.height / cv.height);
+  const iw = cv.width * sc, ih = cv.height * sc, x = (e.clientX - r.left - (r.width - iw) / 2) / iw, y = (e.clientY - r.top - (r.height - ih) / 2) / ih;
+  if (x < 0 || x > 1 || y < 0 || y > 1) { status('Click inside the photo.'); return; }
+  try {
+    const w = await call('pick', { fid: S.cur.id, x, y });
+    S.cur.s.temp = w.temp; S.cur.s.tint = w.tint; syncPanel(); draw(); strip(); status('White balance set from that spot.');
+  } catch (err) { status(err.message, 'err'); }
+  S.picking = false; $('#pick').setAttribute('aria-pressed', 'false'); $('#viewer').classList.remove('picking');
+});
+$('#logSel').onchange = async () => {
+  const L = lutOf(S.cur) || lutBy(S.lastLut); if (!L) return;
+  L.log = $('#logSel').value; L.guessed = false;
+  await call('setLog', { key: L.key, log: L.log });
+  IDB.all().then((rs) => { const r = rs.find((x) => x.key === L.key); if (r) IDB.put({ ...r, log: L.log, guessed: false }); });
+  S.group = groupOf(L); pickGroup(); renderTabs(); renderReel(); syncPanel(); draw(); strip();
+};
+$('#allLook').onclick = () => { const k = S.cur ? S.cur.s.lut : S.lastLut; if (!k) return; S.files.forEach((f) => { f.s.lut = k; }); renderFiles(); status('Look applied to all photos.'); };
+document.querySelectorAll('.seg button[data-fmt]').forEach((b) => b.onclick = () => { S.fmt = b.dataset.fmt; document.querySelectorAll('.seg button[data-fmt]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); syncPanel(); });
+document.querySelectorAll('.seg button[data-looks]').forEach((b) => b.onclick = () => { S.looks = b.dataset.looks; document.querySelectorAll('.seg button[data-looks]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); syncPanel(); });
+$('#q').addEventListener('input', () => { S.q = +$('#q').value; $('#qO').textContent = S.q; });
+$('#size').onchange = () => { S.size = +$('#size').value; };
+$('#forget').onclick = async () => {
+  await IDB.clear(); call('dropLuts', { keys: S.luts.map((l) => l.key) });
+  S.luts = []; S.lastLut = null; S.files.forEach((f) => { f.s.lut = null; });
+  renderTabs(); renderReel(); syncPanel(); renderFiles(); updEmpty();
+  cv.hidden = true; $('#empty').hidden = false; status('Saved LUTs removed from this browser.');
+};
+
+/* ---- export ---- */
+const dlP = (async () => { try { if (window.claude && typeof window.claude.use === 'function') return await window.claude.use('downloads'); } catch (e) {} return null; })();
+async function save(name, blob) {
+  if (window.claude && typeof window.claude.use === 'function') {
+    const dl = await dlP;
+    if (!dl) { status('Saving files isn\'t available in this view. Open the app on claude.ai in a browser or the desktop app.', 'err'); return false; }
+    try { await dl.save({ filename: name, data: blob }); return true; }
+    catch (e) {
+      const c = e && e.code;
+      const msg = { declined: 'Save cancelled.', rate_limited: 'A save prompt is already open. Try again in a moment.', too_large: 'That file is too large to save here. Try JPEG or a smaller size.', host_unavailable: 'This app can\'t save files here. Open it in a browser on your computer.' }[c];
+      status(msg || ('Save failed: ' + ((e && e.message) || 'unknown error')), c === 'declined' ? '' : 'err');
+      return false;
+    }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return true;
+}
+const p2 = (n) => String(n).padStart(2, '0');
+function exifOf(f) {
+  const m = f.meta || {}, t = m.timestamp instanceof Date && !isNaN(m.timestamp) ? m.timestamp : null;
+  return {
+    make: m.camera_make || '', model: m.camera_model || '',
+    lens: (m.lens && (m.lens.Lens || (m.lens.makernotes && m.lens.makernotes.Lens))) || '',
+    iso: m.iso_speed || 0, shutter: m.shutter || 0, aperture: m.aperture || 0, focal: m.focal_len || 0,
+    date: t ? `${t.getUTCFullYear()}:${p2(t.getUTCMonth() + 1)}:${p2(t.getUTCDate())} ${p2(t.getUTCHours())}:${p2(t.getUTCMinutes())}:${p2(t.getUTCSeconds())}` : '',
+  };
+}
+const outName = (f, L) => f.name.replace(/\.[^.]+$/, '') + '_' + L.name.replace(/\+/g, ' ').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') + (L.approx ? '-approx' : '') + '.' + (S.fmt === 'tif' ? 'tif' : 'jpg');
+const lookKeys = (f, mode = S.looks) => mode === 'all' ? groupLuts().map((l) => l.key) : [f.s.lut];
+async function render(f, keys) {
+  let raw = await openRaw(f.file, { ...DEV, halfSize: false }), img;
+  try { img = await raw.imageData(); if (!f.meta) f.meta = await raw.metadata(true); } finally { raw.dispose(); raw = null; }
+  const r = await call('export', { w: img.width, h: img.height, data: img.data, s: f.s, keys, fmt: S.fmt, q: S.q / 100, maxEdge: S.size, exif: exifOf(f) }, [img.data.buffer]);
+  return r.out.map((o) => ({ name: outName(f, lutBy(o.key)), blob: o.blob }));
+}
+function lock(on) { S.exporting = on; syncPanel(); }
+async function runExport(list, zipName, mode) {
+  const jobs = list.map((f) => ({ f, keys: lookKeys(f, mode).filter((k) => lutBy(k)) })).filter((j) => j.keys.length);
+  const total = jobs.reduce((a, j) => a + j.keys.length, 0);
+  if (!total) return;
+  lock(true);
+  try {
+    const t0 = performance.now();
+    if (S.api) {
+      const d = new Date(), dir = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}_${p2(d.getHours())}-${p2(d.getMinutes())}-${p2(d.getSeconds())}`;
+      let done = 0;
+      for (let i = 0; i < jobs.length; i++) {
+        status(`Developing ${i + 1} / ${jobs.length}: ${jobs[i].f.name} in ${jobs[i].keys.length} look${jobs[i].keys.length === 1 ? '' : 's'}… (${done} / ${total} saved)`, 'busy');
+        for (const o of await render(jobs[i].f, jobs[i].keys)) {
+          const r = await fetch(`api/save?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(o.name)}`, { method: 'POST', headers: { 'X-Film-LUT-Lab': '1' }, body: o.blob });
+          if (r.status === 501 || r.status === 405) { S.api = false; S.oldServer = true; syncPanel(); throw new Error('the launcher running in Terminal is an older version that can\'t save files. Close that Terminal window, double-click "Start Film LUT Lab.command" again, then export again'); }
+          if (!r.ok) throw new Error('the local server could not save ' + o.name + ' (' + r.status + ')');
+          done++;
+        }
+        jobs[i].f.exported = true; renderFiles();
+      }
+      status(`Saved ${done} image${done === 1 ? '' : 's'} in exports/${dir} (${Math.round((performance.now() - t0) / 1000)} s).`);
+    } else if (total === 1) {
+      status('Developing ' + jobs[0].f.name + ' at full resolution…', 'busy');
+      const [o] = await render(jobs[0].f, jobs[0].keys);
+      if (await save(o.name, o.blob)) { jobs[0].f.exported = true; status('Exported ' + o.name + '.'); }
+    } else if (S.fmt === 'jpg') {
+      const z = {};
+      let done = 0;
+      for (let i = 0; i < jobs.length; i++) {
+        status(`Developing ${i + 1} / ${jobs.length}: ${jobs[i].f.name} in ${jobs[i].keys.length} look${jobs[i].keys.length === 1 ? '' : 's'}…`, 'busy');
+        for (const o of await render(jobs[i].f, jobs[i].keys)) {
+          let n = o.name, k = 2; while (z[n]) n = o.name.replace(/\.jpg$/, `-${k++}.jpg`);
+          z[n] = [new Uint8Array(await o.blob.arrayBuffer()), { level: 0 }]; done++;
+        }
+        jobs[i].f.exported = true; renderFiles();
+      }
+      status('Packing the zip…', 'busy');
+      const blob = new Blob([fflate.zipSync(z)], { type: 'application/zip' });
+      if (await save(zipName(done), blob)) status(`Exported ${done} images in ${Math.round((performance.now() - t0) / 1000)} s.`);
+    } else {
+      let done = 0;
+      outer: for (let i = 0; i < jobs.length; i++) {
+        status(`Developing ${i + 1} / ${jobs.length}: ${jobs[i].f.name}…`, 'busy');
+        for (const o of await render(jobs[i].f, jobs[i].keys)) { if (!(await save(o.name, o.blob))) break outer; done++; }
+        jobs[i].f.exported = true;
+      }
+      if (done) status(`Exported ${done} TIFF${done === 1 ? '' : 's'}.`);
+    }
+  } catch (e) { status('Export failed: ' + e.message, 'err'); }
+  renderFiles(); lock(false);
+}
+$('#exp1').onclick = () => { const f = S.cur; if (f) runExport([f], (n) => f.name.replace(/\.[^.]+$/, '') + `_${n}-looks.zip`); };
+$('#expAll').onclick = () => runExport(S.files.filter((f) => !f.err), (n) => `Film-LUT-Lab_${n}-images.zip`);
+$('#expTop').onclick = () => runExport(S.files.filter((f) => !f.err), (n) => `Film-LUT-Lab_${n}-photos.zip`, 'one');
+
+/* ---- input ---- */
+function route(files) {
+  const fs = [...files];
+  const luts = fs.filter((f) => /\.(cube|zip)$/i.test(f.name)), raws = fs.filter((f) => RAW_RE.test(f.name));
+  if (luts.length) addLuts(luts);
+  if (raws.length) addPhotos(raws);
+  if (!luts.length && !raws.length) status('Drop raw photos, .cube files or the LUT zip.', 'err');
+}
+$('#inPhotos').onchange = (e) => { route(e.target.files); e.target.value = ''; };
+$('#inLuts').onchange = (e) => { route(e.target.files); e.target.value = ''; };
+$('#dropLuts').onclick = () => $('#inLuts').click();
+$('#addLuts').onclick = () => $('#inLuts').click();
+$('#addPhotos').onclick = () => $('#inPhotos').click();
+$('#dropPhotos').onclick = () => $('#inPhotos').click();
+let dragN = 0;
+addEventListener('dragenter', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { dragN++; document.body.classList.add('dragging'); } });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); dragN = 0; document.body.classList.remove('dragging'); if (e.dataTransfer?.files?.length) route(e.dataTransfer.files); });
+$('#fileList').addEventListener('click', (e) => { const b = e.target.closest('.file'); if (!b) return; const f = S.files.find((x) => x.id === b.dataset.id); if (f && f !== S.cur) select(f); });
+$('#reel').addEventListener('click', (e) => { const b = e.target.closest('.frame'); if (b) setLut(b.dataset.key); });
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (!b) return; S.group = b.dataset.g; renderTabs(); renderReel(); syncPanel(); strip(); });
+$('#prevLut').onclick = () => stepLut(-1);
+$('#nextLut').onclick = () => stepLut(1);
+addEventListener('keydown', (e) => {
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'ArrowRight') { stepLut(1); e.preventDefault(); }
+  else if (e.key === 'ArrowLeft') { stepLut(-1); e.preventDefault(); }
+  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && S.files.length > 1) {
+    const i = S.files.indexOf(S.cur), j = (i + (e.key === 'ArrowDown' ? 1 : -1) + S.files.length) % S.files.length;
+    select(S.files[j]); e.preventDefault();
+  }
+});
+function updEmpty() {
+  $('#dropLuts').classList.toggle('done', S.luts.length > 0);
+  $('#dropPhotos').classList.toggle('done', S.files.length > 0);
+  if (!S.cur || !lutOf(S.cur) || !S.cur.ready) { if (cv.hidden) $('#empty').hidden = false; }
+}
+
+/* ---- auto-load from the project folder (when served locally) ---- */
+async function crawl(dir, re, depth = 0, seen = new Set(), out = []) {
+  if (depth > 4) return out;
+  const base = new URL(dir, location.href);
+  if (seen.has(base.href)) return out; seen.add(base.href);
+  let r; try { r = await fetch(base.href, { cache: 'no-store' }); } catch (e) { return out; }
+  if (!r.ok || !/text\/html/.test(r.headers.get('content-type') || '')) return out;
+  const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+  for (const a of doc.querySelectorAll('a[href]')) {
+    let u; try { u = new URL(a.getAttribute('href'), base); } catch (e) { continue; }
+    if (u.origin !== location.origin || !u.pathname.startsWith(base.pathname) || u.pathname === base.pathname) continue;
+    if (u.pathname.endsWith('/')) await crawl(u.href, re, depth + 1, seen, out);
+    else if (re.test(decodeURIComponent(u.pathname))) out.push(u);
+  }
+  return out;
+}
+// Files the local server (serve.py) lists, or a plain directory listing as a fallback.
+async function folderFiles() {
+  if (!/^https?:$/.test(location.protocol) || /claude\.ai$|claudeusercontent|claude\.site/.test(location.hostname)) return null;
+  const toUrl = (p) => new URL(p.split('/').map(encodeURIComponent).join('/'), location.href);
+  try {
+    const r = await fetch('api/files', { cache: 'no-store' });
+    if (r.ok && /json/.test(r.headers.get('content-type') || '')) {
+      const j = await r.json();
+      return { api: true, save: !!j.save, luts: j.luts.map((x) => ({ url: toUrl(x.path), path: x.path })), photos: j.photos.map((x) => ({ url: toUrl(x.path), path: x.path, size: x.size })) };
+    }
+  } catch (e) { /* not served by serve.py */ }
+  const luts = await crawl('luts/', /\.(cube|zip)$/i), photos = await crawl('photos/', RAW_RE);
+  return { api: false, luts: luts.map((u) => ({ url: u, path: decodeURIComponent(u.pathname).replace(/^\//, '') })), photos: photos.map((u) => ({ url: u, path: decodeURIComponent(u.pathname), size: 0 })) };
+}
+async function autoload(ff) {
+  if (!ff) return false;
+  if (ff.luts.length) {
+    status(`Loading ${ff.luts.length} LUT file${ff.luts.length === 1 ? '' : 's'} from the luts folder…`, 'busy');
+    const files = ff.luts.map((x) => ({ name: x.path, arrayBuffer: () => fetch(x.url).then((r) => r.arrayBuffer()), text: () => fetch(x.url).then((r) => r.text()) }));
+    try { const srcs = await readLutSources(files); if (srcs.length) await addLutSources(srcs, false); } catch (e) { status('Could not read the luts folder: ' + e.message, 'err'); }
+  }
+  if (ff.photos.length) {
+    addPhotos(ff.photos.map((x) => ({ name: x.path.split('/').pop(), size: x.size || x.url.href.length, arrayBuffer: () => fetch(x.url).then((r) => r.arrayBuffer()) })));
+    status(`${ff.luts.length ? S.luts.length + ' looks and ' : ''}${ff.photos.length} photo${ff.photos.length === 1 ? '' : 's'} loaded from the project folder.`);
+  } else if (ff.luts.length && S.luts.length) {
+    status(`${S.luts.length} looks loaded from the luts folder. Put raws in the photos folder (then reload), or drop them here.`);
+  }
+  return ff.luts.length > 0;
+}
+/* ---- start ---- */
+(async () => {
+  renderTabs(); syncPanel();
+  if (FILE_MODE) { status('Opened as a file: start the app with "Start Film LUT Lab.command".', 'err'); return; }
+  const ff = await folderFiles();
+  S.api = !!(ff && ff.api && ff.save); S.oldServer = !!(ff && ff.api && !ff.save); syncPanel();
+  if (ff && ff.luts.length) { await autoload(ff); return; }
+  const recs = await IDB.all();
+  if (recs && recs.length) {
+    try {
+      await call('restoreLuts', { items: recs.map((r) => ({ key: r.key, N: r.N, min: r.min, max: r.max, q: r.q, log: r.log })) });
+      S.luts = recs.map((r) => ({ key: r.key, name: r.name, log: r.log, N: r.N, file: r.file, guessed: r.guessed, approx: r.approx }));
+      sortLuts(); pickGroup(); S.lastLut = groupLuts()[0]?.key || null;
+      renderTabs(); renderReel(); syncPanel(); updEmpty();
+      status(`${S.luts.length} saved look${S.luts.length === 1 ? '' : 's'} loaded. Add raw photos to start.`);
+    } catch (e) { /* storage unavailable: start clean */ }
+  }
+  await autoload(ff);
+})();
+}
+</script>
+</body>
+</html>
