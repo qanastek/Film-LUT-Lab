@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Film LUT Lab</title>
-<meta name="claude:search" content="A browser darkroom that applies Fujifilm film-simulation, Leica and ARRI Look Library 3D LUTs (.cube) to raw photos such as Sony ARW files. You drop in raws and the LUT zip, compare every film look on a film-strip of previews, adjust exposure and white balance, and export JPEG or 16-bit TIFF. Works like a small raw converter or LUT previewer, with the raw converted to F-Log2, L-Log or LogC3 before the LUT.">
+<meta name="claude:search" content="A browser darkroom that applies Fujifilm film-simulation, Leica, ARRI Look Library and print-film emulation 3D LUTs (.cube) to raw photos such as Sony ARW files. You drop in raws and the LUT zip, compare every film look on a film-strip of previews, adjust exposure and white balance, and export JPEG or 16-bit TIFF. Works like a small raw converter or LUT previewer, with the raw converted to the LUT's log format (F-Log2, L-Log, LogC3 or Cineon) before the LUT.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" crossorigin="anonymous">
 <style>
@@ -39,7 +39,7 @@ button,select,input{font:inherit;color:inherit}
 </style>
 <header class="top">
   <h1>Film LUT Lab</h1>
-  <p>Fujifilm, Leica and ARRI looks on your raw photos: raw → linear → F-Log2, L-Log or LogC3 → LUT. Everything runs on this computer; nothing is uploaded.</p>
+  <p>Fujifilm, Leica, ARRI and print-film looks on your raw photos: raw → linear → the LUT's own log format → LUT. Everything runs on this computer; nothing is uploaded.</p>
   <div class="acts">
     <button class="btn" id="addPhotos" type="button">Add photos</button>
     <button class="btn" id="addLuts" type="button">Add LUTs</button>
@@ -162,6 +162,7 @@ details p{color:var(--dim);font-size:13px;margin:8px 0 0}
           <option value="flog">F-Log / F-Gamut</option>
           <option value="llog">L-Log / BT.2020 (Leica)</option>
           <option value="logc3">LogC3 / ARRI Wide Gamut 3</option>
+          <option value="cineon">Cineon / Rec.709 (film scans)</option>
         </select></div>
       <p class="hint" id="logHint">Detected from the LUT's file name.</p>
       <button class="btn full" id="allLook" type="button">Use this look for all photos</button>
@@ -193,7 +194,7 @@ details p{color:var(--dim);font-size:13px;margin:8px 0 0}
     </div>
     <div class="blk">
       <details><summary>What happens to your raw</summary>
-        <p>The raw is demosaiced with LibRaw into linear Rec.2020 (the same primaries as F-Gamut) using the camera's white balance. Exposure is set so camera-metered mid-grey lands at 18%, then the image is encoded with the log curve the LUT expects: Fujifilm's published F-Log2 or F-Log (F-Gamut, or F-Gamut C for F-Log2 C), Leica's L-Log (BT.2020) or ARRI's LogC3 (ARRI Wide Gamut 3). Then the LUT is applied with tetrahedral interpolation. Output is Rec.709/sRGB.</p>
+        <p>The raw is demosaiced with LibRaw into linear Rec.2020 (the same primaries as F-Gamut) using the camera's white balance. Exposure is set so camera-metered mid-grey lands at 18%, then the image is encoded with the log curve the LUT expects: Fujifilm's published F-Log2 or F-Log (F-Gamut, or F-Gamut C for F-Log2 C), Leica's L-Log (BT.2020), ARRI's LogC3 (ARRI Wide Gamut 3) or Cineon (Rec.709) for the print film emulations. Then the LUT is applied with tetrahedral interpolation. Output is Rec.709/sRGB.</p>
         <p>It's a Fujifilm, Leica or ARRI look on Sony colour, not their camera: close in tone and palette, not identical to an in-camera JPEG.</p>
         <p>Raw decoding by LibRaw (libraw-wasm); zip handling by fflate. Your LUT files stay in this browser and are never redistributed.</p>
       </details>
@@ -222,15 +223,16 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ORDER = ['Provia', 'Velvia', 'Astia', 'Classic Chrome', 'Reala Ace', 'Pro Neg. Hi', 'Pro Neg. Std', 'Classic Neg.', 'Nostalgic Neg.', 'Eterna', 'Eterna Bleach Bypass', 'Acros', 'Acros + Ye', 'Acros + R', 'Acros + G', 'Monochrome', 'Monochrome + Ye', 'Monochrome + R', 'Monochrome + G', 'Sepia', 'WDR', 'Rec.709', 'Flat log'];
 const SIMS = [['ACROSYE', 'Acros + Ye'], ['ACROSR', 'Acros + R'], ['ACROSG', 'Acros + G'], ['MONOCHROMEYE', 'Monochrome + Ye'], ['MONOCHROMER', 'Monochrome + R'], ['MONOCHROMEG', 'Monochrome + G'], ['ETERNABLEACHBYPASS', 'Eterna Bleach Bypass'], ['ETERNABB', 'Eterna Bleach Bypass'], ['BLEACHBYPASS', 'Eterna Bleach Bypass'], ['CLASSICCHROME', 'Classic Chrome'], ['CLASSICNEG', 'Classic Neg.'], ['NOSTALGICNEG', 'Nostalgic Neg.'], ['REALAACE', 'Reala Ace'], ['PRONEGSTD', 'Pro Neg. Std'], ['PRONEGSTANDARD', 'Pro Neg. Std'], ['PRONEGHI', 'Pro Neg. Hi'], ['ETERNA', 'Eterna'], ['PROVIA', 'Provia'], ['VELVIA', 'Velvia'], ['ASTIA', 'Astia'], ['ACROS', 'Acros'], ['MONOCHROME', 'Monochrome'], ['SEPIA', 'Sepia'], ['WDR', 'WDR']];
-const LOGN = { flog2: 'F-Log2', flog2c: 'F-Log2 C', flog: 'F-Log', llog: 'L-Log', logc3: 'ARRI LogC3' };
+const LOGN = { flog2: 'F-Log2', flog2c: 'F-Log2 C', flog: 'F-Log', llog: 'L-Log', logc3: 'ARRI LogC3', cineon: 'Cineon' };
 const LEICA = [['SPECTRA', 'Spectra'], ['PURE', 'Pure'], ['CINE', 'Cine'], ['CONTEMPORARY', 'Contemporary'], ['ETERNAL', 'Eternal'], ['SELENIUM', 'Selenium'], ['CHROME', 'Chrome'], ['CLASSIC', 'Classic'], ['NATURAL', 'Natural'], ['BRASS', 'Brass'], ['SEPIA', 'Sepia'], ['TEAL', 'Teal'], ['SILVER', 'Silver'], ['BLEACH', 'Bleach'], ['BLUE', 'Blue']];
 const LEICA_ORDER = ['Pure', 'Cine', 'Spectra', 'Classic', 'Natural'];
 // Film strip groups: every brand's main set together, then Fujifilm's alternate log versions.
-const isMain = (l) => l.log === 'flog2' || l.log === 'llog' || l.log === 'logc3';
+const isMain = (l) => l.log === 'flog2' || l.log === 'llog' || l.log === 'logc3' || l.log === 'cineon';
 const GROUPS = [
   { id: 'main', name: 'All looks', test: isMain },
   { id: 'fujifilm', name: 'Fujifilm', test: (l) => isMain(l) && /^Fujifilm - /.test(l.name), brand: true },
   { id: 'leica', name: 'Leica', test: (l) => isMain(l) && /^Leica - /.test(l.name), brand: true },
+  { id: 'films', name: 'Film stocks', test: (l) => l.log === 'cineon', brand: true },
   { id: 'arri', name: 'ARRI', test: (l) => isMain(l) && /^ARRI - /.test(l.name), brand: true },
   { id: 'arrifilm', name: 'ARRI film & period', test: (l) => isMain(l) && /^ARRI - [38]\d{3} /.test(l.name), brand: true },
   { id: 'flog2c', name: 'Fujifilm F-Log2 C', test: (l) => l.log === 'flog2c' },
@@ -286,13 +288,15 @@ function describe(path) {
   const parts = base.split(/[_\-\s]to[_\-\s]/i);
   const src = parts.length > 1 ? parts[0] : '', dst = parts.length > 1 ? parts.slice(1).join(' ') : base;
   const U = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const det = (u) => /LOGC3/.test(u) ? 'logc3' : /LLOG/.test(u) ? 'llog' : /FLOG2C|FGAMUTC/.test(u) ? 'flog2c' : /FLOG2/.test(u) ? 'flog2' : /FLOG/.test(u) ? 'flog' : null;
+  const det = (u) => /CINEON/.test(u) ? 'cineon' : /LOGC3/.test(u) ? 'logc3' : /LLOG/.test(u) ? 'llog' : /FLOG2C|FGAMUTC/.test(u) ? 'flog2c' : /FLOG2/.test(u) ? 'flog2' : /FLOG/.test(u) ? 'flog' : null;
   const up = U(path);
-  const brand = /ARRI|LOGC/.test(up) ? 'ARRI' : /LEICA|LLOG/.test(up) ? 'Leica' : /FUJI|FLOG|FGAMUT|ETERNA|PROVIA|VELVIA|ASTIA|ACROS|REALA|XH2|X100|GFX/.test(up) ? 'Fujifilm' : '';
+  const stock = /(KODAK|FUJIFILM|FUJI)[_\- ]?(\d{4})/i.exec(base);
+  const brand = /ARRI|LOGC/.test(up) ? 'ARRI' : /LEICA|LLOG/.test(up) ? 'Leica' : stock && /KODAK/i.test(stock[1]) ? 'Kodak' : /FUJI|FLOG|FGAMUT|ETERNA|PROVIA|VELVIA|ASTIA|ACROS|REALA|XH2|X100|GFX/.test(up) ? 'Fujifilm' : '';
   const log = det(U(src)) || det(U(base)) || det(up) || (brand === 'Leica' ? 'llog' : 'flog2');
   const ud = U(dst);
-  const hdr = /2020|2100|HLG|HDR|PQ/.test(ud) && !/709/.test(ud);
+  const hdr = /(REC|BT)2020|2100|HLG|HDR|PQ/.test(ud) && !/709/.test(ud);   // not '2020' alone: ARRI's '8120-20s'
   let sim = /^FLOG2?C?(BT)?709/.test(ud) ? 'Flat log' : null;
+  if (!sim && stock) sim = stock[2] + ' print film';
   if (!sim && brand === 'ARRI') { const m = /^(\d{4})[-_ ]+(.+)$/.exec(base); sim = m ? m[1] + ' ' + m[2].replace(/[-_]+/g, ' ') : base.replace(/[-_]+/g, ' '); }
   if (!sim && brand === 'Leica') for (const [k, v] of LEICA) if (up.includes(k)) { sim = v; break; }
   if (!sim) for (const [k, v] of SIMS) if (ud.includes(k)) { sim = v; break; }
@@ -306,7 +310,8 @@ function describe(path) {
   return { file, log, hdr, sim, approx, guessed: !det(up) };
 }
 const rank = (n) => {
-  const m = /^(Fujifilm|Leica|ARRI) - (.*?)( ≈)?$/.exec(n), brand = m ? m[1] : '', base = m ? m[2] : n.replace(/ ≈$/, '');
+  const m = /^(Fujifilm|Leica|ARRI|Kodak) - (.*?)( ≈)?$/.exec(n), brand = m ? m[1] : '', base = m ? m[2] : n.replace(/ ≈$/, '');
+  if (/print film$/.test(base)) return 200 + (parseInt(base, 10) || 0) / 10000;   // film stocks after Leica
   if (brand === 'ARRI') return 1000 + (parseInt(base, 10) || 9999) / 10000;   // ARRI's own numbering
   const list = brand === 'Leica' ? LEICA_ORDER : ORDER, i = list.indexOf(base);
   return (brand === 'Leica' ? 100 : brand === 'Fujifilm' ? 0 : 2000) + (i < 0 ? 99 : i);
@@ -566,7 +571,7 @@ function syncPanel() {
   const f = S.cur, L = lutOf(f) || lutBy(S.lastLut);
   $('#lookName').textContent = L ? L.name : '—';
   $('#logSel').value = L ? L.log : 'flog2'; $('#logSel').disabled = !L;
-  $('#logHint').textContent = L ? (L.approx ? 'Approximation made for this app from Fujifilm\'s LUTs (≈). Fujifilm publishes no LUT for this look.' : L.guessed && L.log === 'llog' ? 'Leica LUT: L-Log / BT.2020 input, as Leica specifies for its LUTs.' : L.guessed ? `Not in the file name — assumed ${LOGN[L.log]}. Change it if the LUT says otherwise.` : 'Detected from the LUT name and folder: ' + L.file) : 'Add LUTs to begin.';
+  $('#logHint').textContent = L ? (L.log === 'cineon' && /print film/.test(L.name) ? 'Print film emulation, free LUT by colourist Juan Melara. Input: Cineon log with Rec.709 colour, like a film scan.' : L.approx ? 'Approximation made for this app from Fujifilm\'s LUTs (≈). Fujifilm publishes no LUT for this look.' : L.guessed && L.log === 'llog' ? 'Leica LUT: L-Log / BT.2020 input, as Leica specifies for its LUTs.' : L.guessed ? `Not in the file name — assumed ${LOGN[L.log]}. Change it if the LUT says otherwise.` : 'Detected from the LUT name and folder: ' + L.file) : 'Add LUTs to begin.';
   for (const k of Object.keys(SL)) { const v = f ? f.s[k] : (k === 'hl' ? 100 : 0); $('#' + k).value = v; $('#' + k + 'O').textContent = SL[k](v); $('#' + k).disabled = !f; }
   const nl = groupLuts().length, all = S.looks === 'all', ok = S.files.filter((x) => !x.err);
   $('#exp1').disabled = !(f && (all ? nl : L)) || S.exporting;

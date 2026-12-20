@@ -13,6 +13,9 @@ CURVES.flog2c = CURVES.flog2;
 CURVES.llog = { a: 1.3, b: 0.0115, c: 0.27, d: 0.6, e: 8, f: 0.09, cut1: 0.006 };
 // ARRI LogC3 (EI 800), ARRI Wide Gamut 3.
 CURVES.logc3 = { a: 5.555556, b: 0.052272, c: 0.247190, d: 0.385537, e: 5.367655, f: 0.092809, cut1: 0.010591 };
+// Cineon (Kodak, 300 code values per decade, black 95 / white 685 of 1023), linear below 0; Rec.709 primaries.
+CURVES.cineon = { a: 0.9892022483767229, b: 0.0107977516232771, c: 0.2932551319648094, d: 0.6695992179863147, e: 11.667604351746634, f: 0.09286412512218964, cut1: 0 };
+const M_709 = [1.6604910021084345, -0.5876411387885495, -0.07284986331988474, -0.12455047452159074, 1.1328998971259603, -0.008349422604369282, -0.018150763354905303, -0.10057889800800739, 1.1187296613629127];
 const M_AWG3 = [1.012798203539553, -0.07404460834541268, 0.06124646985145213,
                 -0.040722394194999664, 0.85968175578114, 0.18104004054151937,
                 -0.004824719706101513, 0.07448893357342924, 0.930334457865195];
@@ -112,7 +115,7 @@ function params(s, L) {
   const st = Math.max(0, Math.min(1, (s.hl ?? 100) / 100));
   let sl = 1;
   if (st > 0 && tClip > KNEE + 0.05 && tWhite > tClip) sl = 1 + st * ((tWhite - KNEE) / (tClip - KNEE) - 1);
-  return { kr: k * gr, kg: k * gg, kb: k * gb, sl, lo: Math.pow(2, KNEE - KNEE_W), curve: CURVES[L.log] || CURVES.flog2, mat: L.log === 'flog2c' ? M_FGC : L.log === 'logc3' ? M_AWG3 : null, L };
+  return { kr: k * gr, kg: k * gg, kb: k * gb, sl, lo: Math.pow(2, KNEE - KNEE_W), curve: CURVES[L.log] || CURVES.flog2, mat: L.log === 'flog2c' ? M_FGC : L.log === 'logc3' ? M_AWG3 : L.log === 'cineon' ? M_709 : null, L };
 }
 
 // mode 0: RGBA8 into out; mode 1: RGB16 into out (may be src itself)

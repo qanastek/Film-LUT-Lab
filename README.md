@@ -1,103 +1,190 @@
+<div align="center">
+
 # Film LUT Lab
 
-A browser app that applies Fujifilm film-simulation, Leica and ARRI Look Library 3D LUTs (`.cube`) to raw photos, such as Sony A7 IV `.ARW` files.
+**Fujifilm film simulations, Leica looks, ARRI looks and cinema print films, applied to your raw photos the way the LUTs were designed to be used.**
 
-Pipeline for each pixel:
+Runs in your browser, on your own computer. Nothing is uploaded.
+
+<img src="docs/screenshots/overview.jpg" alt="Film LUT Lab with a Sony A7 IV raw photo and Fujifilm Classic Chrome selected" width="100%">
+
+</div>
+
+---
+
+## One raw file, twelve looks
+
+<img src="docs/looks-grid.jpg" alt="The same Sony A7 IV raw photo exported in twelve looks: Fujifilm Provia, Classic Chrome, Classic Neg., Eterna Bleach Bypass, Acros, Nostalgic Neg., Leica Cine and Classic, Kodak 2383, Fujifilm 3510, ARRI 3220 Analog and ARRI 8170 70s" width="100%">
+
+<sub>Each tile is a JPEG that the app exported from the same Sony A7 IV raw file (`DSC01848.ARW`) with its default settings.</sub>
+
+## Why this exists
+
+Camera makers publish their looks as 3D LUTs (`.cube` files). Those LUTs expect **log video** as input: Fujifilm's expect F-Log2, Leica's expect L-Log and ARRI's expect LogC3. Applied to an ordinary JPEG, or to a raw file in Lightroom, they give the wrong contrast and colours.
+
+Film LUT Lab gives each LUT the input it was built for:
+
+1. It decodes the raw file to **linear light**, with no tone curve.
+2. It converts that light to the **log curve and colour gamut** of the LUT you pick.
+3. It applies the LUT, so the result matches what the camera maker designed.
+
+## What you get
+
+- **117 looks:** 22 Fujifilm film simulations, 5 Leica looks, 87 ARRI looks and 3 cinema print films.
+- **Works with any raw file** that LibRaw can read: Sony `.ARW`, Canon `.CR3`, Nikon `.NEF`, `.DNG` and more. Built and tested with a Sony A7 IV.
+- **Nothing to select by hand.** Raws in `photos/` and LUTs in `luts/` load when the page opens.
+- **A film strip of live previews**, with filter tabs by brand.
+- **Light and colour controls:** exposure, auto exposure, highlight stretch, temperature and tint, and a neutral picker.
+- **Batch export:** every photo in its own look, or every photo in every look. Output is JPEG or 16-bit TIFF, with EXIF data.
+- **Private:** the raw decoding and colour work run in your browser.
+
+## Quick start
+
+**You need:** a Mac (or any computer with Python 3) and Google Chrome.
+
+1. **Double-click `Start Film LUT Lab.command`.**
+   A Terminal window starts a small local server, and the app opens in Chrome at <http://localhost:5879>.
+   If macOS blocks the file the first time, right-click it, choose **Open**, and confirm.
+2. **Put your raw files in `photos/`** and reload the page (Cmd+R). You can also drag files onto the page.
+3. **Click a look in the film strip.** Use the tabs to show one brand at a time.
+4. **Export.** **Export N photos** (top right) saves each photo in its chosen look into `exports/<date_time>/`.
+
+Keep the Terminal window open while you work. Close it to stop the app.
+
+> Run the server by hand with `python3 serve.py`, or on another port with `PORT=6000 python3 serve.py`. If port 5879 is busy, the server takes the next free one.
+
+## The looks
+
+### Fujifilm: 22 film simulations
+
+| Set | Looks |
+|---|---|
+| **Official Fujifilm LUTs** (12) | Provia, Velvia, Astia, Classic Chrome, Reala Ace, Pro Neg. Std, Classic Neg., Eterna, Eterna Bleach Bypass, Acros, WDR, Flat log |
+| **Approximations ≈** (10) | Acros + Ye / R / G, Monochrome (+ Ye / R / G), Sepia, Pro Neg. Hi, Nostalgic Neg. |
+
+The official LUTs come from Fujifilm's GFX ETERNA 55 pack (v1.10, 33-point, F-Log2 input). Fujifilm publishes no LUT for the ten approximations, so they are built from the official LUTs. For example, Acros + R adds a red-filter mix before the official Acros, and Pro Neg. Hi adds contrast to the official Pro Neg. Std. They are marked **≈** in the app and have `-approx` in their export names. Each `.cube` file explains how it was made in its header.
+
+The F-Log2 C and F-Log tabs hold Fujifilm's other official versions of the same looks, for comparison.
+
+### Leica: 5 looks
+
+<img src="docs/screenshots/leica.jpg" alt="The Leica tab with Leica Cine selected" width="100%">
+
+The official **Pure**, **Cine** and **Spectra** LUTs (Leica SL3, 65-point), plus the older **Classic** and **Natural**. They take L-Log with BT.2020 colour. Leica doesn't publish its in-camera *Leica Looks* (Contemporary, Eternal, Chrome and so on) as files, so they aren't included.
+
+### Film stocks: 3 cinema print films
+
+<img src="docs/screenshots/film-stocks.jpg" alt="The Film stocks tab with Kodak 2383 print film selected" width="100%">
+
+**Kodak 2383**, **Kodak 2393** and **Fujifilm 3510**: free print film emulations by colourist Juan Melara. They show an image as it would look printed onto that motion-picture film. The app feeds them Cineon log with Rec.709 colour, like a film scan.
+
+Kodak and Fujifilm don't publish LUTs of their negative stocks (Portra, Vision3 and so on), so none are included.
+
+### ARRI: 87 looks
+
+<img src="docs/screenshots/arri-film-period.jpg" alt="The ARRI film and period tab with ARRI 3220 Analog selected" width="100%">
+
+ARRI's free **Look Library** (LogC3 to Rec.709, 33-point). The looks keep ARRI's numbers, which group them by theme:
+
+| Range | Theme |
+|---|---|
+| 1xxx | Black and white |
+| 2xxx | Commercial, fashion and beauty |
+| **3xxx** | **Film:** Film A–E, bleach bypass, vintage, analog, retro, faded, cross-process, teal and orange |
+| 4xxx | Tinted |
+| 5xxx | Nature and city |
+| 6xxx | Seasons and weather |
+| 7xxx | Contrast |
+| **8xxx** | **Decades:** 1920s to 1990s |
+| 9xxx | Dream, flashback and day-for-night |
+
+The **ARRI film & period** tab shows the 3xxx and 8xxx looks together.
+
+## Exporting
+
+| Button | What it exports |
+|---|---|
+| **Export N photos** (top right) | Each photo once, in the look shown under its name in the photo list |
+| **Run all: N photos × M looks** (Export panel, *Looks: Every look*) | Every photo in every look of the current tab. With *All looks*, that's 117 images per photo |
+| **Export this photo** (Export panel, *Looks: This look*) | The current photo in the current look |
+
+- **Use this look for all photos** gives every photo the current look before you export.
+- Files go to `exports/<date_time>/`, named like `DSC01848_Fujifilm-Classic-Chrome.jpg`.
+- Choose **JPEG** (8-bit) or **TIFF** (16-bit), and full resolution or about 3840 or 2048 px on the long edge. Files carry EXIF data.
+
+## How it works
 
 ```
-raw (LibRaw, camera white balance)
-  → linear Rec.2020  (same primaries as F-Gamut)
-  → exposure (+0.5 EV baseline, so camera-metered mid-grey ≈ 18%) + white-balance trim
-  → optional highlight stretch (sensor white → the LUT's white)
-  → [Rec.2020 → F-Gamut C matrix, for F-Log2 C LUTs only]
-  → F-Log / F-Log2 encoding (Fujifilm's published curves), L-Log (Leica) or LogC3 + ARRI Wide Gamut 3 (ARRI)
-  → 3D LUT, tetrahedral interpolation
-  → Rec.709 / sRGB output (JPEG 8-bit or TIFF 16-bit, with EXIF)
+raw file ─► LibRaw (WebAssembly) ─► linear Rec.2020, camera white balance
+         ─► exposure, white-balance trim, highlight stretch
+         ─► gamut matrix  (F-Gamut C, ARRI Wide Gamut 3 or Rec.709, when the LUT needs one)
+         ─► log curve     (the LUT's own)
+         ─► 3D LUT        (tetrahedral interpolation)
+         ─► sRGB / Rec.709 JPEG or 16-bit TIFF
 ```
 
-All processing happens in the browser. Nothing is uploaded.
+| LUT family | Log curve | Colour gamut |
+|---|---|---|
+| Fujifilm | F-Log2 (also F-Log2 C and F-Log) | F-Gamut (= Rec.2020), or F-Gamut C |
+| Leica | L-Log | BT.2020 |
+| ARRI | LogC3, EI 800 | ARRI Wide Gamut 3 |
+| Print films | Cineon (95 black, 685 white) | Rec.709 |
 
-## Start it
+**Highlight stretch.** Log curves keep a lot of room above white, which video needs and photos don't. At 100 %, the app maps the raw file's brightest value to the LUT's white, so highlights come out bright like an in-camera JPEG. Lower it for softer, greyer highlights.
 
-Double-click **`Start Film LUT Lab.command`**. A Terminal window opens and starts a small local server (`serve.py`, port 5879, or the next free one). The app then opens in Chrome, or in your default browser if Chrome isn't installed. Keep the Terminal window open while you work, and close it to stop.
+**Choosing the log format.** The app reads it from the LUT's file or folder name (`FLog2`, `FLog2C`, `FLog`, `LLog`, `LogC3`, `Cineon`). You can change it under **LUT input**.
 
-You can also run it by hand: `python3 serve.py`. Use `PORT=6000 python3 serve.py` for another port.
+## Adding your own LUTs
 
-Don't open `index.html` directly. A page opened as a file can't run the raw decoder or read the folders. The app warns you if you do.
+Drop `.cube` files or zipped LUT packs anywhere inside `luts/` and reload the page. **Add LUTs** in the app does the same for a single session.
 
-If macOS refuses to open the `.command` file the first time, right-click it, choose **Open**, and confirm.
+The LUT must take a log input that the app knows. If the file name doesn't say which one, pick it under **LUT input**. HDR output LUTs (PQ, HLG, Rec.2100) are skipped.
 
-## Folders
+## Project layout
 
 ```
 fujiproject/
 ├── Start Film LUT Lab.command   double-click to start
-├── serve.py                     the local server (Python, no extra packages)
-├── luts/                        every .cube or .zip in here, at any depth, loads by itself
-│   ├── fujifilm-film-simulations/   official Fujifilm LUTs (GFX ETERNA 55 pack v1.10, 33-point):
-│   │                                F-Log2, F-Log2 C and F-Log versions
-│   ├── approximations/              10 looks Fujifilm publishes no LUT for, marked ≈ in the app
-│   ├── leica/                       official Leica LUTs (L-Log / BT.2020 input): Pure, Cine, Spectra,
-│   │                                and the older Classic and Natural
-│   └── arri/                        ARRI Look Library, 87 looks (LogC3 / ARRI Wide Gamut 3 in, Rec.709 out)
-├── luts-unused/                 kept but not loaded: Fujifilm 65-point versions, the original zips, the X100VI pack,
-│                                Leica's monitor "Viewing LUTs" and its Rec.2020-output versions
-├── photos/                      every raw (.ARW, .DNG, …) in here loads by itself
-├── exports/                     Run all saves here, one subfolder per run
-├── index.html, proc.js, lib/    the app
+├── serve.py                     local server (Python 3, standard library only)
+├── index.html                   the app: interface, previews, export
+├── proc.js                      colour engine (runs in a Web Worker)
+├── lib/                         LibRaw (WebAssembly) and fflate
+├── luts/                        loaded when the app opens, at any depth
+│   ├── fujifilm-film-simulations/   official Fujifilm LUTs: F-Log2, F-Log2 C, F-Log
+│   ├── approximations/              the 10 Fujifilm looks marked ≈
+│   ├── leica/                       Pure, Cine, Spectra, Classic, Natural
+│   ├── arri/                        ARRI Look Library, 87 looks
+│   └── film-stocks/                 Kodak 2383, Kodak 2393, Fujifilm 3510
+├── luts-unused/                 kept but not loaded (65-point versions, original zips)
+├── photos/                      your raw files
+├── exports/                     exported images, one folder per export
+└── docs/                        the images in this README
 ```
 
-Drop new LUT packs (zipped or unzipped) into `luts/` and new raws into `photos/`, then reload the page (Cmd+R). Files you drag onto the page work too.
+## Troubleshooting
 
-## Looks
-
-The **All looks** tab holds 114 looks, named `Fujifilm - …`, `Leica - …` and `ARRI - …`. Exports use the same names, for example `DSC01234_ARRI-3110-Film-A.jpg`. The filter tabs (Fujifilm, Leica, ARRI, ARRI film & period) narrow the film strip, and **Run all** follows the tab you pick. With every look selected, that's 114 images per photo.
-
-**ARRI (87 official looks):** ARRI's free *Look Library*, in its LogC3-to-Rec.709 version (33-point). It includes ARRI's display rendering, so each file gives a finished image. The app encodes the raw in ARRI LogC3 (EI 800) with ARRI Wide Gamut 3 colour. Looks keep ARRI's numbers, which group them by theme: 1xxx black-and-white, 2xxx commercial, fashion and beauty, **3xxx film** (Film A–E, bleach bypass, vintage, analog, retro, faded, cross-process, teal & orange), 4xxx tinted, 5xxx nature and city, 6xxx seasons and weather, 7xxx contrast, **8xxx decades** (20s to 90s), and 9xxx dream, flashback and day-for-night. The **ARRI film & period** tab shows the 3xxx and 8xxx looks.
-
-**Leica (5 official LUTs):** Pure, Cine, Spectra (current Leica SL3 LUTs, 65-point), plus the older Classic and Natural from the SL2-S. They take Leica L-Log with BT.2020 colour. The app encodes the raw with the L-Log curve from Leica's *L-Log Reference Manual* (18% grey → 0.435, full range). Leica's in-camera *Leica Looks* (Contemporary, Eternal, Chrome, Selenium, …) aren't published as files, so they aren't here.
-
-**Fujifilm (22 in F-Log2), in Fujifilm's order:**
-
-- **Official Fujifilm LUTs (12):** Provia, Velvia, Astia, Classic Chrome, Reala Ace, Pro Neg. Std, Classic Neg., Eterna, Eterna Bleach Bypass, Acros, WDR (neutral), and Flat log (gamut conversion only).
-- **Approximations ≈ (10):** Fujifilm publishes no LUT for these in-camera looks, so they are built from the official LUTs:
-  - Acros + Ye / R / G: colour-filter gains (yellow #8, red #25, green #11 style) before the official Acros. Grey keeps its brightness.
-  - Monochrome and + Ye / R / G: the luminance of the official Provia, with the same filters.
-  - Sepia: Monochrome toned brown, strongest in the mid-tones.
-  - Pro Neg. Hi: the official Pro Neg. Std with a ×1.15 contrast around 18% grey.
-  - Nostalgic Neg.: the official Pro Neg. Std with amber highlights, richer shadows and a softer top end. This one is a stylistic guess.
-
-  The approximate files have `-approx` in their export names. Each `.cube` file says how it was made in its header. To drop them, move `luts/approximations` out of `luts/`.
-
-The F-Log2 C and F-Log groups hold Fujifilm's official versions only.
-
-To use the 65-point LUTs instead, swap the `F-Log2` folder in `luts/fujifilm-film-simulations` with the one in `luts-unused`. The difference is very small, and the 33-point set loads about 8× faster.
-
-## Run all
-
-**Run all** develops every photo in every look of the current tab (*All looks* by default). **Export N photos** at the top right exports each photo once, in the look shown under its name. When the app is started with the launcher, the images go straight into `exports/<date_time>/`, named like `DSC01234_Eterna.jpg`. Opened any other way, you get one `.zip` instead. To export only the selected look, set *Looks* to *This look*. TIFF 16-bit gives separate files instead of a zip. The F-Log and F-Log2 versions of a look give nearly the same result, so use the tabs above the film strip to choose the group. HDR LUTs are skipped. When a look exists as both a 33- and a 65-point LUT, the larger one is kept.
-
-## Files
-
-| File | What it does |
+| Problem | Fix |
 |---|---|
-| `serve.py` | Local server: serves the folder, lists `luts/` and `photos/` at `/api/files`, saves exports into `exports/` through `/api/save` (only from the app's own page), and sends the cross-origin isolation headers the decoder needs in Safari |
-| `index.html` | UI: photo list, preview, film strip of looks, controls, export, LUT import (zip or .cube), LUT memory in IndexedDB |
-| `proc.js` | Colour worker: .cube parsing, F-Log / F-Log2 curves, tetrahedral LUT, highlight stretch, auto exposure, neutral picker, JPEG/TIFF encoding with EXIF |
-| `lib/libraw/` | LibRaw compiled to WebAssembly (`libraw-wasm` 1.6.0 build). Decodes the raw files |
-| `lib/fflate.js` | Zip reading (Fujifilm's LUT zips) and writing (batch export), from fflate 0.8.4 |
+| A red box says the page was opened as a file, or *"Cross-origin script load denied"* | You opened `index.html` directly. Start the app with `Start Film LUT Lab.command` instead. |
+| Export fails with error 501 | An older version of the server is still running. Close its Terminal window and start the app again. |
+| macOS won't open `Start Film LUT Lab.command` | Right-click it, choose **Open**, and confirm. |
+| A raw file won't open | LibRaw may not support that camera yet. Try converting it to DNG. |
+| Something misbehaves in Safari or another browser | Use Chrome, the tested browser. |
 
-## Notes
+## Credits and licences
 
-- Raw decoding settings live in `DEV` in `index.html`. `gamm` must be an array of **six** numbers (`[1, 1, 0, 0, 0, 0]` = linear). libraw-wasm ignores a shorter array, and you would get BT.709 gamma instead of linear data.
-- `BASE_EV`, the highlight-stretch knee (`KNEE`, `KNEE_W`) and the auto-exposure target (`0.075` in `autoEV`) are in `proc.js`.
-- The LUT's log type is detected from its file or folder name (`FLog2C` / `FLog2` / `FLog` / `LLog` / `LogC3`). Leica LUTs without it are read as L-Log. You can override it in the UI.
-- Fujifilm's `…_to_FLog2_BT.709` / `…_to_FLog_BT.709` LUTs only convert the gamut. They give a flat, ungraded image and appear as **Flat log**.
-- When the app runs on claude.ai, it saves exports through the artifact `downloads` capability. When it runs locally, it falls back to a normal browser download.
+**Code**
 
-## Third-party code
+- [LibRaw](https://www.libraw.org/) (LGPL 2.1 / CDDL 1.0), compiled to WebAssembly by [libraw-wasm](https://github.com/ybouane/LibRaw-Wasm) (ISC)
+- [fflate](https://github.com/101arrowz/fflate) (MIT), for reading and writing zip files
 
-- **LibRaw** (dual-licensed LGPL 2.1 / CDDL 1.0), via **libraw-wasm** by ybouane (ISC): <https://github.com/ybouane/LibRaw-Wasm>
-- **fflate** by 101arrowz (MIT): <https://github.com/101arrowz/fflate>
+**LUTs.** The LUT files belong to their makers. Download them from the source and check each maker's terms before you share or publish them.
 
-Fujifilm's LUT files are not included. Download them from <https://www.fujifilm-x.com/support/download/lut/> and load them in the app.
+- Fujifilm: [LUT downloads on fujifilm-x.com](https://www.fujifilm-x.com/en-ie/support/download/lut/)
+- Leica: the L-Log LUT downloads on leica-camera.com
+- ARRI: the Look Library on arri.com
+- Print film emulation: [Juan Melara](https://juan-melara.squarespace.com/blog/print-film-emulation-luts-for-download)
+
+**Technical references.** Fujifilm's F-Log and F-Log2 data sheets, Leica's *L-Log Reference Manual*, ARRI's LogC3 specification and Kodak's Cineon specification.
+
+Film LUT Lab is not affiliated with Fujifilm, Leica, ARRI or Kodak.
